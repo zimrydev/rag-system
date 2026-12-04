@@ -1,0 +1,28 @@
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Frontend
+node_modules/
+dist/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# RAG data
+uploads/
+chroma_db/
+vector_store/
+data/
+
+# IDE
+.vscode/
+
+# Logs
+*.log
