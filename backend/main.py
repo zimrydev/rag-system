@@ -1,14 +1,25 @@
 
+import logging
+
 import requests
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from services.rag_service import answer_question
+from services.vector_store import get_chunk_count
+
+
+logger = logging.getLogger(__name__)
+
+
 app = FastAPI(
     title="RAG Knowledge Assistant",
-    version="1.0.0"
+    description="A local document-based RAG system.",
+    version="2.0.0"
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -20,61 +31,95 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
-MODEL_NAME = "qwen2.5:1.5b"
-
 
 class ChatRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=4000)
+
+    question: str = Field(
+        min_length=1,
+        max_length=1000
+    )
+
+    top_k: int = Field(
+        default=3,
+        ge=1,
+        le=5
+    )
 
 
 @app.get("/")
 def home():
-    return {"message": "RAG Knowledge Assistant"}
+
+    return {
+        "message": "RAG Knowledge Assistant",
+        "version": "2.0.0"
+    }
 
 
 @app.get("/health")
 def health():
-    return {"status": "running"}
+
+    return {
+        "status": "running"
+    }
+
+
+@app.get("/api/stats")
+def get_stats():
+
+    try:
+
+        return {
+            "stored_chunks": get_chunk_count()
+        }
+
+    except Exception:
+
+        logger.exception("Failed to read database statistics")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to read database statistics."
+        )
 
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
 
     if not request.question.strip():
+
         raise HTTPException(
             status_code=400,
             detail="Question cannot be empty."
         )
 
-    payload = {
-        "model": MODEL_NAME,
-        "prompt": request.question,
-        "stream": False,
-        "options": {
-            "num_ctx": 2048,
-            "num_predict": 256
-        }
-    }
-
     try:
-        response = requests.post(
-            OLLAMA_URL,
-            json=payload,
-            timeout=180
+
+        result = answer_question(
+            question=request.question,
+            top_k=request.top_k
         )
 
-        response.raise_for_status()
+        return result
 
-        result = response.json()
+    except requests.exceptions.Timeout:
 
-        return {
-            "question": request.question,
-            "answer": result["response"]
-        }
+        raise HTTPException(
+            status_code=504,
+            detail="The AI model took too long to respond."
+        )
 
     except requests.exceptions.RequestException:
+
         raise HTTPException(
             status_code=503,
-            detail="Unable to connect to the AI model."
+            detail="Unable to communicate with Ollama."
+        )
+
+    except Exception:
+
+        logger.exception("RAG processing failed")
+
+        raise HTTPException(
+            status_code=500,
+            detail="An error occurred while processing your question."
         )
