@@ -1,30 +1,78 @@
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import "./App.css";
+
+const API_URL = "http://127.0.0.1:8000";
 
 function App() {
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
+  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [connected, setConnected] = useState(false);
+  const [chunkCount, setChunkCount] = useState(0);
 
-  const handleChat = async () => {
-    if (!question.trim()) return;
+  const messagesEndRef = useRef(null);
 
-    setLoading(true);
+  useEffect(() => {
+    checkBackend();
+  }, []);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({
+      behavior: "smooth",
+    });
+  }, [messages, loading]);
+
+  async function checkBackend() {
+    try {
+      const response = await fetch(`${API_URL}/api/stats`);
+
+      if (!response.ok) {
+        throw new Error("Backend unavailable.");
+      }
+
+      const data = await response.json();
+
+      setChunkCount(data.stored_chunks);
+      setConnected(true);
+    } catch {
+      setConnected(false);
+    }
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+
+    const currentQuestion = question.trim();
+
+    if (!currentQuestion || loading) {
+      return;
+    }
+
     setError("");
-    setAnswer("");
+    setQuestion("");
+    setLoading(true);
+
+    setMessages((previous) => [
+      ...previous,
+      {
+        role: "user",
+        content: currentQuestion,
+      },
+    ]);
 
     try {
-      const response = await fetch(
-        "http://127.0.0.1:8000/api/chat",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ question }),
-        }
-      );
+      const response = await fetch(`${API_URL}/api/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          question: currentQuestion,
+          top_k: 3,
+        }),
+      });
 
       const data = await response.json();
 
@@ -32,49 +80,196 @@ function App() {
         throw new Error(
           typeof data.detail === "string"
             ? data.detail
-            : "Request failed"
+            : "Unable to process your question."
         );
       }
 
-      setAnswer(data.answer);
+      setMessages((previous) => [
+        ...previous,
+        {
+          role: "assistant",
+          content: data.answer,
+          sources: data.sources || [],
+        },
+      ]);
+
+      setConnected(true);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Something went wrong.");
+      setQuestion(currentQuestion);
     } finally {
       setLoading(false);
+      checkBackend();
     }
-  };
+  }
+
+  function clearConversation() {
+    setMessages([]);
+    setError("");
+    setQuestion("");
+  }
 
   return (
-    <div style={{ maxWidth: 700, margin: "50px auto" }}>
-      <h1>RAG Knowledge Assistant</h1>
-      <p>Internship Project - Day 1</p>
-
-      <textarea
-        value={question}
-        onChange={(e) => setQuestion(e.target.value)}
-        placeholder="Ask a question..."
-        rows={4}
-        style={{ width: "100%", padding: 12 }}
-      />
-
-      <button
-        onClick={handleChat}
-        disabled={loading || !question.trim()}
-        style={{ padding: 12, marginTop: 10 }}
-      >
-        {loading ? "Generating..." : "Ask AI"}
-      </button>
-
-      {error && <p style={{ color: "red" }}>{error}</p>}
-
-      {answer && (
-        <div style={{ marginTop: 20 }}>
-          <h3>AI Answer</h3>
-          <p style={{ whiteSpace: "pre-wrap" }}>
-            {answer}
-          </p>
+    <div className="app">
+      <header className="header">
+        <div>
+          <h1>RAG Knowledge Assistant</h1>
+          <p>Local document-based AI assistant</p>
         </div>
-      )}
+
+        <button
+          className="secondary-button"
+          onClick={clearConversation}
+          disabled={loading}
+        >
+          Clear Chat
+        </button>
+      </header>
+
+      <div className="status-bar">
+        <span
+          className={connected ? "online" : "offline"}
+        >
+          {connected
+            ? "● Backend connected"
+            : "● Backend unavailable"}
+        </span>
+
+        <span>{chunkCount} indexed chunks</span>
+
+        <button
+          className="secondary-button"
+          onClick={checkBackend}
+        >
+          Refresh
+        </button>
+      </div>
+
+      <main className="chat-container">
+        {messages.length === 0 && (
+          <div className="welcome">
+            <h2>Welcome to your knowledge assistant</h2>
+            <p>
+              Ask questions about your indexed documents.
+            </p>
+
+            <div className="suggestions">
+              {[
+                "What is the monthly rental?",
+                "What is the maximum download speed?",
+                "What is the customer support reference code?",
+                "What is the minimum contract period?",
+              ].map((item) => (
+                <button
+                  key={item}
+                  onClick={() => setQuestion(item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {messages.map((message, index) => (
+          <div
+            key={index}
+            className={`message-row ${message.role}`}
+          >
+            <div className="message">
+              <div className="message-label">
+                {message.role === "user"
+                  ? "You"
+                  : "Knowledge Assistant"}
+              </div>
+
+              <div className="message-content">
+                {message.content}
+              </div>
+
+              {message.sources?.length > 0 && (
+                <div className="sources">
+                  <h4>Retrieved sources</h4>
+
+                  {message.sources.map((source) => (
+                    <details
+                      className="source-card"
+                      key={source.source_id}
+                    >
+                      <summary>
+                        [{source.source_id}] {source.source}
+                        {" — "}Page {source.page}
+                      </summary>
+
+                      <div className="source-meta">
+                        Chunk {source.chunk_index}
+                        {" · "}Distance: {source.distance}
+                      </div>
+
+                      <p>{source.text}</p>
+                    </details>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+
+        {loading && (
+          <div className="message-row assistant">
+            <div className="message loading">
+              <span className="spinner" />
+              Retrieving documents and generating answer...
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="error-message">
+            {error}
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </main>
+
+      <form
+        className="input-container"
+        onSubmit={handleSubmit}
+      >
+        <textarea
+          value={question}
+          onChange={(event) =>
+            setQuestion(event.target.value)
+          }
+          placeholder="Ask a question about your documents..."
+          maxLength={1000}
+          rows={2}
+          disabled={loading}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              handleSubmit(event);
+            }
+          }}
+        />
+
+        <button
+          className="send-button"
+          type="submit"
+          disabled={loading || !question.trim()}
+        >
+          {loading ? "Thinking..." : "Send"}
+        </button>
+      </form>
+
+      <footer>
+        Powered by FastAPI, React, ChromaDB and Ollama
+      </footer>
     </div>
   );
 }
