@@ -1,7 +1,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
-
+import DocumentUpload from "./components/DocumentUpload";
 const API_URL = "http://127.0.0.1:8000";
 
 function App() {
@@ -144,6 +144,12 @@ function App() {
           Refresh
         </button>
       </div>
+      
+      {/* Document Upload Component */}
+      <DocumentUpload
+       apiBaseUrl={API_URL}
+       onUploadSuccess={checkBackend}
+      />
 
       <main className="chat-container">
         {messages.length === 0 && (

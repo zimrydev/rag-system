@@ -1,15 +1,20 @@
-
 import logging
 
 import requests
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from services.rag_service import answer_question
 from services.vector_store import get_chunk_count
 
+from services.upload_service import (
+    upload_and_ingest,
+    UploadValidationError,
+    DuplicateFileError,
+    FileTooLargeError
+)
 
 logger = logging.getLogger(__name__)
 
@@ -123,3 +128,46 @@ def chat(request: ChatRequest):
             status_code=500,
             detail="An error occurred while processing your question."
         )
+
+
+
+@app.post("/api/upload", status_code=201)
+def upload_document(file: UploadFile = File(...)):
+
+    try:
+
+        return upload_and_ingest(file)
+
+    except FileTooLargeError as error:
+
+        raise HTTPException(
+            status_code=413,
+            detail=str(error)
+        )
+
+    except DuplicateFileError as error:
+
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
+
+    except (UploadValidationError, ValueError) as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except Exception:
+
+        logger.exception("Document upload failed")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to process the uploaded document."
+        )
+
+    finally:
+
+        file.file.close()
