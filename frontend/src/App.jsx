@@ -202,9 +202,16 @@ function App() {
                       className="source-card"
                       key={source.source_id}
                     >
-                      <summary>
+                     <summary>
                         [{source.source_id}] {source.source}
-                        {" — "}Page {source.page}
+                        {" — "}
+                        {
+                          source.source.toLowerCase().endsWith(".csv")
+                            ? `Data row ${source.page}`
+                            : source.source.toLowerCase().endsWith(".docx")
+                              ? "Document text"
+                              : `Page ${source.page}`
+                        }
                       </summary>
 
                       <div className="source-meta">

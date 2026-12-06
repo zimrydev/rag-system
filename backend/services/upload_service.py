@@ -13,7 +13,7 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-ALLOWED_EXTENSIONS = {".pdf", ".txt"}
+ALLOWED_EXTENSIONS = {".pdf", ".txt", ".docx", ".csv"}
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 
@@ -74,7 +74,7 @@ def validate_filename(filename: str) -> str:
 
     if path.suffix.lower() not in ALLOWED_EXTENSIONS:
         raise UploadValidationError(
-            "Only PDF and TXT files are supported."
+             "Only PDF, TXT, DOCX and CSV files are supported."
         )
 
     return path.name

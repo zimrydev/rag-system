@@ -22,13 +22,25 @@ function DocumentUpload({ apiBaseUrl, onUploadSuccess }) {
 
     const filename = file.name.toLowerCase();
 
-    if (
-      !filename.endsWith(".pdf") &&
-      !filename.endsWith(".txt")
-    ) {
-      setError("Only PDF and TXT files are supported.");
-      event.target.value = "";
-      return;
+    const allowedExtensions = [
+    ".pdf",
+    ".txt",
+    ".docx",
+    ".csv",
+    ];
+
+    const isSupported = allowedExtensions.some(
+    (extension) => filename.endsWith(extension)
+    );
+
+    if (!isSupported) {
+    setError(
+        "Only PDF, TXT, DOCX and CSV files are supported."
+    );
+
+    event.target.value = "";
+
+    return;
     }
 
     if (file.size > MAX_FILE_SIZE) {
@@ -114,7 +126,7 @@ function DocumentUpload({ apiBaseUrl, onUploadSuccess }) {
         <h2>Upload a document</h2>
 
         <p>
-          Supported formats: PDF, TXT · Maximum 10 MB
+        Supported formats: PDF, TXT, DOCX, CSV · Maximum 10 MB
         </p>
       </div>
 
@@ -126,7 +138,7 @@ function DocumentUpload({ apiBaseUrl, onUploadSuccess }) {
           ref={fileInputRef}
           type="file"
           aria-label="Choose a document"
-          accept=".pdf,.txt"
+          accept=".pdf,.txt,.docx,.csv"
           onChange={handleFileChange}
           disabled={uploading}
           className="upload-input"
