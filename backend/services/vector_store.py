@@ -133,3 +133,16 @@ def search_chunks(
 def get_chunk_count() -> int:
 
     return get_collection().count()
+
+#prevent duplicate website ingestion.
+def source_exists(source: str) -> bool:
+
+    collection = get_collection()
+
+    results = collection.get(
+        where={"source": source},
+        limit=1,
+        include=["metadatas"]
+    )
+
+    return bool(results["ids"])

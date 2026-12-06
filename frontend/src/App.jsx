@@ -2,7 +2,39 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import DocumentUpload from "./components/DocumentUpload";
+import WebsiteIngestion from "./components/WebsiteIngestion";
 const API_URL = "http://127.0.0.1:8000";
+
+function isWebsiteSource(source) {
+  try {
+    const url = new URL(source);
+
+    return (
+      url.protocol === "https:" ||
+      url.protocol === "http:"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getSourceLocation(source) {
+  const filename = source.source.toLowerCase();
+
+  if (isWebsiteSource(source.source)) {
+    return "Webpage";
+  }
+
+  if (filename.endsWith(".csv")) {
+    return `Data row ${source.page}`;
+  }
+
+  if (filename.endsWith(".docx")) {
+    return "Document text";
+  }
+
+  return `Page ${source.page}`;
+}
 
 function App() {
   const [question, setQuestion] = useState("");
@@ -114,7 +146,9 @@ function App() {
       <header className="header">
         <div>
           <h1>RAG Knowledge Assistant</h1>
-          <p>Local document-based AI assistant</p>
+          <p>
+            Local document and website-based AI assistant
+          </p>
         </div>
 
         <button
@@ -150,13 +184,16 @@ function App() {
        apiBaseUrl={API_URL}
        onUploadSuccess={checkBackend}
       />
-
+      {/* Website Ingestion Component */}
+      <WebsiteIngestion
+        onSuccess={checkBackend}
+      />
       <main className="chat-container">
         {messages.length === 0 && (
           <div className="welcome">
             <h2>Welcome to your knowledge assistant</h2>
             <p>
-              Ask questions about your indexed documents.
+             placeholder="Ask a question about your index documents and websites..."
             </p>
 
             <div className="suggestions">
@@ -203,15 +240,7 @@ function App() {
                       key={source.source_id}
                     >
                      <summary>
-                        [{source.source_id}] {source.source}
-                        {" — "}
-                        {
-                          source.source.toLowerCase().endsWith(".csv")
-                            ? `Data row ${source.page}`
-                            : source.source.toLowerCase().endsWith(".docx")
-                              ? "Document text"
-                              : `Page ${source.page}`
-                        }
+                      [{source.source_id}] {source.source} — {getSourceLocation(source)}
                       </summary>
 
                       <div className="source-meta">
@@ -220,6 +249,16 @@ function App() {
                       </div>
 
                       <p>{source.text}</p>
+
+                      {isWebsiteSource(source.source) && (
+                        <a
+                          href={source.source}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Open original webpage
+                        </a>
+                      )}
                     </details>
                   ))}
                 </div>
@@ -255,7 +294,7 @@ function App() {
           onChange={(event) =>
             setQuestion(event.target.value)
           }
-          placeholder="Ask a question about your documents..."
+          placeholder="Ask a question about your documents or websites..."
           maxLength={1000}
           rows={2}
           disabled={loading}

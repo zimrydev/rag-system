@@ -7,6 +7,7 @@ annotated-types==0.8.0
 anyio==4.16.0
 attrs==26.1.0
 bcrypt==5.1.0
+beautifulsoup4==4.15.0
 build==1.6.1
 certifi==2026.11.20
 charset-normalizer==3.5.3
@@ -90,6 +91,7 @@ scipy==1.18.1
 sentence-transformers==6.3.0
 setuptools==78.1.0
 shellingham==1.5.4
+soupsieve==4.1.4
 starlette==0.46.2
 sympy==1.14.0
 tabulate==0.10.0

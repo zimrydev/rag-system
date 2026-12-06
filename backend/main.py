@@ -1,3 +1,12 @@
+from services.website_service import (
+    ingest_website,
+    DuplicateWebsiteError
+)
+
+from services.website_loader import (
+    WebsiteValidationError
+)
+
 import logging
 
 import requests
@@ -50,6 +59,12 @@ class ChatRequest(BaseModel):
         le=5
     )
 
+class WebsiteRequest(BaseModel):
+
+    url: str = Field(
+        min_length=1,
+        max_length=2048
+    )
 
 @app.get("/")
 def home():
@@ -171,3 +186,54 @@ def upload_document(file: UploadFile = File(...)):
     finally:
 
         file.file.close()
+
+
+@app.post(
+    "/api/ingest-url",
+    responses={
+        400: {"description": "Invalid website"},
+        409: {"description": "Website already indexed"},
+        502: {"description": "Website request failed"},
+        504: {"description": "Website request timed out"}
+    }
+)
+def ingest_url(request: WebsiteRequest):
+
+    try:
+
+        return ingest_website(request.url)
+
+    except DuplicateWebsiteError as error:
+
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        ) from error
+
+    except WebsiteValidationError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+    except requests.exceptions.Timeout as error:
+
+        raise HTTPException(
+            status_code=504,
+            detail="Website request timed out."
+        ) from error
+
+    except requests.exceptions.RequestException as error:
+
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to retrieve website content."
+        ) from error
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
