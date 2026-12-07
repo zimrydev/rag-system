@@ -1,3 +1,5 @@
+from services.knowledge_service import get_knowledge_summary
+
 from services.website_service import (
     ingest_website,
     DuplicateWebsiteError
@@ -66,6 +68,22 @@ class WebsiteRequest(BaseModel):
         max_length=2048
     )
 
+
+class KnowledgeSourceResponse(BaseModel):
+    source: str
+    source_type: str
+    chunk_count: int = Field(ge=1)
+
+
+class KnowledgeSummaryResponse(BaseModel):
+    total_sources: int = Field(ge=0)
+    total_documents: int = Field(ge=0)
+    total_websites: int = Field(ge=0)
+    total_unknown_sources: int = Field(ge=0)
+    total_chunks: int = Field(ge=0)
+    ungrouped_chunks: int = Field(ge=0)
+    sources: list[KnowledgeSourceResponse]
+
 @app.get("/")
 def home():
 
@@ -100,6 +118,21 @@ def get_stats():
             status_code=500,
             detail="Unable to read database statistics."
         )
+
+
+@app.get(
+    "/api/sources",
+    response_model=KnowledgeSummaryResponse,
+    tags=["Knowledge Management"],
+    summary="List indexed knowledge sources"
+)
+def get_sources():
+    """
+    Return all indexed documents and websites,
+    including source types and chunk counts.
+    """
+
+    return get_knowledge_summary()
 
 
 @app.post("/api/chat")
