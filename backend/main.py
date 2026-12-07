@@ -13,7 +13,7 @@ import logging
 
 import requests
 
-from fastapi import FastAPI, HTTPException, File, UploadFile
+from fastapi import FastAPI, HTTPException, File, UploadFile, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -26,7 +26,11 @@ from services.upload_service import (
     DuplicateFileError,
     FileTooLargeError
 )
-
+from services.deletion_service import (
+    delete_document, delete_website,
+    SourceNotFoundError,
+    SourceValidationError
+)
 logger = logging.getLogger(__name__)
 
 
@@ -43,7 +47,7 @@ app.add_middleware(
         "http://localhost:5173",
         "http://127.0.0.1:5173"
     ],
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"]
 )
 
@@ -83,6 +87,28 @@ class KnowledgeSummaryResponse(BaseModel):
     total_chunks: int = Field(ge=0)
     ungrouped_chunks: int = Field(ge=0)
     sources: list[KnowledgeSourceResponse]
+
+
+class DocumentDeletionResponse(BaseModel):
+    source: str
+    source_type: str
+    deleted_chunks: int = Field(ge=0)
+    file_existed: bool
+    file_deleted: bool
+    cleanup_pending: bool
+    remaining_chunks: int = Field(ge=0)
+    status: str
+    message: str
+
+
+class WebsiteDeletionResponse(BaseModel):
+    source: str
+    source_type: str
+    deleted_chunks: int = Field(ge=0)
+    remaining_chunks: int = Field(ge=0)
+    status: str
+    message: str
+
 
 @app.get("/")
 def home():
@@ -133,6 +159,104 @@ def get_sources():
     """
 
     return get_knowledge_summary()
+
+
+@app.delete(
+    "/api/sources/document",
+    response_model=DocumentDeletionResponse,
+    tags=["Knowledge Management"],
+    summary="Delete an indexed document"
+)
+def delete_document_endpoint(
+    source: str = Query(
+        ...,
+        min_length=1,
+        max_length=255
+    )
+):
+    """
+    Remove all chunks belonging to a document
+    and remove its uploaded file if present.
+    """
+
+    try:
+
+        return delete_document(source)
+
+    except SourceNotFoundError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+    except SourceValidationError as exc:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        ) from exc
+
+    except Exception as exc:
+
+        logger.exception("Document deletion failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Document deletion failed. "
+                "Check backend logs and knowledge inventory."
+            )
+        ) from exc
+
+
+@app.delete(
+    "/api/sources/website",
+    response_model=WebsiteDeletionResponse,
+    tags=["Knowledge Management"],
+    summary="Delete an indexed website"
+)
+def delete_website_endpoint(
+    source: str = Query(
+        ...,
+        min_length=1,
+        max_length=2048
+    )
+):
+    """
+    Remove all indexed chunks belonging
+    to a website source.
+    """
+
+    try:
+
+        return delete_website(source)
+
+    except SourceNotFoundError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+    except SourceValidationError as exc:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        ) from exc
+
+    except Exception as exc:
+
+        logger.exception("Website deletion failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Website deletion failed. "
+                "Check backend logs and knowledge inventory."
+            )
+        ) from exc
 
 
 @app.post("/api/chat")

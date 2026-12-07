@@ -146,3 +146,49 @@ def source_exists(source: str) -> bool:
     )
 
     return bool(results["ids"])
+
+#deletion function
+
+def get_source_chunk_ids(source: str) -> list[str]:
+    """
+    Return the IDs of all chunks belonging
+    to an exact source.
+    """
+
+    if not source.strip():
+        raise ValueError("Source cannot be empty.")
+
+    collection = get_collection()
+
+    results = collection.get(
+        where={"source": source},
+        include=["metadatas"]
+    )
+
+    return results["ids"]
+
+
+def delete_source_chunks(source: str) -> int:
+    """
+    Delete all chunks belonging to an exact source.
+
+    Returns the number of matching chunks removed.
+    """
+
+    collection = get_collection()
+
+    chunk_ids = get_source_chunk_ids(source)
+
+    if not chunk_ids:
+        return 0
+
+    collection.delete(ids=chunk_ids)
+
+    remaining_ids = get_source_chunk_ids(source)
+
+    if remaining_ids:
+        raise RuntimeError(
+            "Some source chunks could not be deleted."
+        )
+
+    return len(chunk_ids)
