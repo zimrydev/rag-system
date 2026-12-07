@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import DocumentUpload from "./components/DocumentUpload";
 import WebsiteIngestion from "./components/WebsiteIngestion";
+import KnowledgeManagement from "./components/KnowledgeManagement";
 const API_URL = "http://127.0.0.1:8000";
 
 function isWebsiteSource(source) {
@@ -43,7 +44,7 @@ function App() {
   const [error, setError] = useState("");
   const [connected, setConnected] = useState(false);
   const [chunkCount, setChunkCount] = useState(0);
-
+  const [knowledgeRefreshKey, setKnowledgeRefreshKey] = useState(0);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -68,6 +69,7 @@ function App() {
 
       setChunkCount(data.stored_chunks);
       setConnected(true);
+      setKnowledgeRefreshKey((previous) => previous + 1);
     } catch {
       setConnected(false);
     }
@@ -187,6 +189,11 @@ function App() {
       {/* Website Ingestion Component */}
       <WebsiteIngestion
         onSuccess={checkBackend}
+      />
+      {/* Knowledge Management Component */}
+      <KnowledgeManagement
+        apiBaseUrl={API_URL}
+        refreshKey={knowledgeRefreshKey}
       />
       <main className="chat-container">
         {messages.length === 0 && (
