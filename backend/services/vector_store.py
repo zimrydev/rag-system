@@ -192,3 +192,209 @@ def delete_source_chunks(source: str) -> int:
         )
 
     return len(chunk_ids)
+
+
+def prepare_source_records(
+    source: str,
+    chunks: list[dict]
+) -> dict:
+    """
+    Prepare replacement records without changing ChromaDB.
+    """
+
+    if not source.strip():
+        raise ValueError("Source cannot be empty.")
+
+    if not chunks:
+        raise ValueError("No replacement chunks were generated.")
+
+    ids = []
+    texts = []
+    metadatas = []
+
+    for chunk in chunks:
+
+        text = chunk["text"]
+
+        if not text.strip():
+            raise ValueError("Replacement chunk cannot be empty.")
+
+        unique_text = (
+            f'{source}-'
+            f'{chunk["page"]}-'
+            f'{chunk["chunk_index"]}-'
+            f'{text}'
+        )
+
+        chunk_id = hashlib.sha256(
+            unique_text.encode("utf-8")
+        ).hexdigest()
+
+        ids.append(chunk_id)
+        texts.append(text)
+
+        metadatas.append({
+            "source": source,
+            "page": chunk["page"],
+            "chunk_index": chunk["chunk_index"]
+        })
+
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate replacement chunk IDs.")
+
+    embeddings = generate_embeddings(texts)
+
+    return {
+        "ids": ids,
+        "documents": texts,
+        "embeddings": embeddings,
+        "metadatas": metadatas
+    }
+
+
+def snapshot_source_records(source: str) -> dict:
+    """
+    Capture existing source records for recovery.
+    """
+
+    collection = get_collection()
+
+    results = collection.get(
+        where={"source": source},
+        include=[
+            "documents",
+            "embeddings",
+            "metadatas"
+        ]
+    )
+
+    embeddings = results["embeddings"]
+
+    return {
+        "ids": list(results["ids"]),
+        "documents": results["documents"],
+        "embeddings": (
+            embeddings.tolist()
+            if hasattr(embeddings, "tolist")
+            else embeddings
+        ),
+        "metadatas": results["metadatas"]
+    }
+
+
+def restore_source_records(
+    source: str,
+    snapshot: dict
+) -> None:
+    """
+    Attempt to restore a source to its previous state.
+    """
+
+    collection = get_collection()
+
+    if snapshot["ids"]:
+
+        collection.upsert(
+            ids=snapshot["ids"],
+            documents=snapshot["documents"],
+            embeddings=snapshot["embeddings"],
+            metadatas=snapshot["metadatas"]
+        )
+
+    current_ids = set(get_source_chunk_ids(source))
+    original_ids = set(snapshot["ids"])
+
+    extra_ids = current_ids - original_ids
+
+    if extra_ids:
+
+        collection.delete(
+            ids=list(extra_ids)
+        )
+
+    restored_ids = set(get_source_chunk_ids(source))
+
+    if restored_ids != original_ids:
+
+        raise RuntimeError(
+            "Source recovery could not be verified."
+        )
+
+
+def replace_source_records(
+    source: str,
+    prepared: dict,
+    snapshot: dict
+) -> dict:
+    """
+    Store prepared replacement records and remove stale IDs.
+
+    Attempt recovery if replacement fails.
+    """
+
+    collection = get_collection()
+
+    old_ids = set(snapshot["ids"])
+    new_ids = set(prepared["ids"])
+
+    if not old_ids:
+        raise ValueError("Original source does not exist.")
+
+    if not new_ids:
+        raise ValueError("Replacement records cannot be empty.")
+
+    if any(
+        metadata["source"] != source
+        for metadata in prepared["metadatas"]
+    ):
+        raise ValueError("Replacement source mismatch.")
+
+    if set(get_source_chunk_ids(source)) != old_ids:
+        raise RuntimeError(
+            "Source changed during replacement preparation."
+        )
+
+    stale_ids = old_ids - new_ids
+
+    try:
+
+        # Store updated knowledge first.
+        collection.upsert(
+            ids=prepared["ids"],
+            documents=prepared["documents"],
+            embeddings=prepared["embeddings"],
+            metadatas=prepared["metadatas"]
+        )
+
+        # Remove only outdated records.
+        if stale_ids:
+
+            collection.delete(
+                ids=list(stale_ids)
+            )
+
+        actual_ids = set(
+            get_source_chunk_ids(source)
+        )
+
+        if actual_ids != new_ids:
+
+            raise RuntimeError(
+                "Replacement verification failed."
+            )
+
+    except Exception:
+
+        restore_source_records(
+            source,
+            snapshot
+        )
+
+        raise
+
+    return {
+        "previous_chunks": len(old_ids),
+        "new_chunks": len(new_ids),
+        "removed_stale_chunks": len(stale_ids),
+        "remaining_chunks": get_chunk_count()
+    }

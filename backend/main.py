@@ -1,3 +1,7 @@
+from services.replacement_service import (
+    replace_document,
+    reindex_website
+)
 from services.knowledge_service import get_knowledge_summary
 
 from services.website_service import (
@@ -47,7 +51,7 @@ app.add_middleware(
         "http://localhost:5173",
         "http://127.0.0.1:5173"
     ],
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"]
 )
 
@@ -108,6 +112,28 @@ class WebsiteDeletionResponse(BaseModel):
     remaining_chunks: int = Field(ge=0)
     status: str
     message: str
+
+
+class ReplacementResponse(BaseModel):
+
+    source: str
+    source_type: str
+
+    previous_chunks: int = Field(ge=0)
+    new_chunks: int = Field(ge=1)
+    removed_stale_chunks: int = Field(ge=0)
+    remaining_chunks: int = Field(ge=0)
+
+    status: str
+    message: str
+
+
+class DocumentReplacementResponse(
+    ReplacementResponse
+):
+
+    file_size_bytes: int = Field(ge=1)
+    cleanup_pending: bool
 
 
 @app.get("/")
@@ -393,4 +419,133 @@ def ingest_url(request: WebsiteRequest):
         raise HTTPException(
             status_code=400,
             detail=str(error)
+        ) from error
+
+
+@app.put(
+    "/api/sources/document",
+    response_model=DocumentReplacementResponse,
+    tags=["Knowledge Management"],
+    summary="Replace an indexed document"
+)
+def replace_document_endpoint(
+    source: str = Query(
+        ...,
+        min_length=1,
+        max_length=150
+    ),
+    file: UploadFile = File(...)
+):
+
+    try:
+
+        return replace_document(
+            source,
+            file
+        )
+
+    except SourceNotFoundError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        ) from error
+
+    except FileTooLargeError as error:
+
+        raise HTTPException(
+            status_code=413,
+            detail=str(error)
+        ) from error
+
+    except (
+        SourceValidationError,
+        UploadValidationError,
+        ValueError
+    ) as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+    except Exception as error:
+
+        logger.exception(
+            "Document replacement failed."
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Document replacement failed. "
+                "Check backend logs and knowledge inventory."
+            )
+        ) from error
+
+    finally:
+
+        file.file.close()
+
+
+@app.post(
+    "/api/sources/website/reindex",
+    response_model=ReplacementResponse,
+    tags=["Knowledge Management"],
+    summary="Refresh indexed website content"
+)
+def reindex_website_endpoint(
+    request: WebsiteRequest
+):
+
+    try:
+
+        return reindex_website(
+            request.url
+        )
+
+    except SourceNotFoundError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        ) from error
+
+    except (
+        SourceValidationError,
+        WebsiteValidationError,
+        ValueError
+    ) as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+    except requests.exceptions.Timeout as error:
+
+        raise HTTPException(
+            status_code=504,
+            detail="Website request timed out."
+        ) from error
+
+    except requests.exceptions.RequestException as error:
+
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to retrieve updated website content."
+        ) from error
+
+    except Exception as error:
+
+        logger.exception(
+            "Website re-indexing failed."
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Website re-indexing failed. "
+                "Check backend logs and knowledge inventory."
+            )
         ) from error
