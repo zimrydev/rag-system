@@ -720,3 +720,154 @@ footer {
     width: 100%;
   }
 }
+
+
+/* Knowledge Management Actions */
+
+.knowledge-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.knowledge-action-button,
+.knowledge-delete-button {
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.knowledge-action-button {
+  background: rgba(37, 99, 235, 0.12);
+  border: 1px solid #2563eb;
+  color: #93c5fd;
+}
+
+.knowledge-action-button:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.3);
+}
+
+.knowledge-delete-button {
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid #991b1b;
+  color: #fca5a5;
+}
+
+.knowledge-delete-button:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.25);
+}
+
+/* Operation confirmation panel */
+
+.knowledge-confirmation {
+  background: #0f172a;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  padding: 16px;
+  margin-top: 16px;
+}
+
+.knowledge-confirmation h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: #f1f5f9;
+}
+
+.knowledge-confirmation p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #94a3b8;
+}
+
+.knowledge-confirmation .knowledge-selected-source {
+  color: #e2e8f0;
+  font-weight: 600;
+  background: #1e293b;
+  border: 1px solid #334155;
+  padding: 10px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.knowledge-primary-button,
+.knowledge-danger-button {
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.knowledge-primary-button {
+  background: #2563eb;
+}
+
+.knowledge-primary-button:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.knowledge-danger-button {
+  background: #dc2626;
+}
+
+.knowledge-danger-button:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.knowledge-operation-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #93c5fd;
+  font-size: 13px;
+  margin-top: 14px;
+}
+
+.knowledge-warning {
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fcd34d;
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Increase space for management controls */
+
+.knowledge-list {
+  max-height: 320px;
+}
+
+@media (max-width: 600px) {
+  .knowledge-source {
+    flex-wrap: wrap;
+  }
+
+  .knowledge-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .knowledge-confirmation-actions {
+    flex-wrap: wrap;
+  }
+
+  .knowledge-confirmation-actions button {
+    flex: 1;
+  }
+}

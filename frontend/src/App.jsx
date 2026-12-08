@@ -194,6 +194,7 @@ function App() {
       <KnowledgeManagement
         apiBaseUrl={API_URL}
         refreshKey={knowledgeRefreshKey}
+        onKnowledgeChange={checkBackend}
       />
       <main className="chat-container">
         {messages.length === 0 && (
