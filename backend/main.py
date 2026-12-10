@@ -1,3 +1,4 @@
+from services.document_view_service import view_document
 from services.replacement_service import (
     replace_document,
     reindex_website
@@ -549,3 +550,68 @@ def reindex_website_endpoint(
                 "Check backend logs and knowledge inventory."
             )
         ) from error
+#document view 
+@app.get(
+    "/api/documents/view",
+    tags=["Knowledge Management"],
+    summary="View an indexed document",
+    responses={
+        200: {
+            "description": "Document preview",
+            "content": {
+                "application/pdf": {},
+                "text/plain": {},
+                "text/html": {}
+            }
+        },
+        400: {"description": "Invalid document"},
+        404: {"description": "Document not found"},
+        500: {"description": "Document viewing failed"}
+    }
+)
+def view_document_endpoint(
+    source: str = Query(
+        ...,
+        min_length=1,
+        max_length=150
+    )
+):
+
+    try:
+
+        return view_document(source)
+
+    except SourceNotFoundError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        ) from error
+
+    except (
+        SourceValidationError,
+        UploadValidationError
+    ) as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+    except FileNotFoundError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Original document file was not found."
+        ) from error
+
+    except Exception:
+
+        logger.exception(
+            "Document viewing failed"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to display the document."
+        )
