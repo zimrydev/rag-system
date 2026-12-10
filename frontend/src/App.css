@@ -1401,3 +1401,122 @@ footer {
     font-size: 11px;
   }
 }
+
+/* Clickable retrieved sources */
+
+.source-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.source-heading strong {
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.source-location {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.source-open-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #93c5fd;
+  text-decoration: none;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.source-open-link:hover {
+  background: #253449;
+  border-color: #60a5fa;
+  color: #bfdbfe;
+}
+
+.source-open-link:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 3px;
+}
+
+.source-format {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #334155;
+  color: #e2e8f0;
+}
+
+.source-format.pdf {
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+}
+
+.source-format.docx {
+  background: rgba(59, 130, 246, 0.15);
+  color: #93c5fd;
+}
+
+.source-format.csv {
+  background: rgba(34, 197, 94, 0.15);
+  color: #86efac;
+}
+
+.source-format.txt {
+  background: #334155;
+  color: #cbd5e1;
+}
+
+.source-format.website {
+  background: rgba(139, 92, 246, 0.15);
+  color: #c4b5fd;
+}
+
+.source-link-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.source-external-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.source-evidence {
+  margin-top: 12px;
+}
+
+.source-evidence summary {
+  color: #94a3b8;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.source-evidence summary:hover {
+  color: #e2e8f0;
+}
+
+.source-evidence p {
+  color: #cbd5e1;
+  overflow-wrap: anywhere;
+}
+
+.source-link-unavailable {
+  color: #fbbf24;
+  font-size: 12px;
+}

@@ -550,7 +550,7 @@ def reindex_website_endpoint(
                 "Check backend logs and knowledge inventory."
             )
         ) from error
-#document view 
+# Document viewing endpoint
 @app.get(
     "/api/documents/view",
     tags=["Knowledge Management"],

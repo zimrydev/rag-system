@@ -4,6 +4,7 @@ import "./App.css";
 import DocumentUpload from "./components/DocumentUpload";
 import WebsiteIngestion from "./components/WebsiteIngestion";
 import KnowledgeManagement from "./components/KnowledgeManagement";
+import SourceLink from "./components/SourceLink";
 const API_URL = "http://127.0.0.1:8000";
 
 function isWebsiteSource(source) {
@@ -201,7 +202,7 @@ function App() {
           <div className="welcome">
             <h2>Welcome to your knowledge assistant</h2>
             <p>
-             placeholder="Ask a question about your index documents and websites..."
+             Ask a question about your indexed documents and websites.
             </p>
 
             <div className="suggestions">
@@ -224,16 +225,10 @@ function App() {
 
         {messages.map((message, index) => (
           <div
-            key={index}
             className={`message-row ${message.role}`}
+            key={index}
           >
             <div className="message">
-              <div className="message-label">
-                {message.role === "user"
-                  ? "You"
-                  : "Knowledge Assistant"}
-              </div>
-
               <div className="message-content">
                 {message.content}
               </div>
@@ -243,37 +238,45 @@ function App() {
                   <h4>Retrieved sources</h4>
 
                   {message.sources.map((source) => (
-                    <details
+                    <div
                       className="source-card"
                       key={source.source_id}
                     >
-                     <summary>
-                      [{source.source_id}] {source.source} — {getSourceLocation(source)}
-                      </summary>
+                      <div className="source-heading">
+                        <strong>
+                          [{source.source_id}] {source.source}
+                        </strong>
 
-                      <div className="source-meta">
-                        Chunk {source.chunk_index}
-                        {" · "}Distance: {source.distance}
+                        <span className="source-location">
+                          {getSourceLocation(source)}
+                        </span>
                       </div>
 
-                      <p>{source.text}</p>
+                      <SourceLink
+                        source={source}
+                        apiBaseUrl={API_URL}
+                      />
 
-                      {isWebsiteSource(source.source) && (
-                        <a
-                          href={source.source}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Open original webpage
-                        </a>
-                      )}
-                    </details>
+                      <details className="source-evidence">
+                        <summary>
+                          View retrieved evidence
+                        </summary>
+
+                        <div className="source-meta">
+                          Chunk {source.chunk_index}
+                          {" · "}Distance: {source.distance}
+                        </div>
+
+                        <p>{source.text}</p>
+                      </details>
+                    </div>
                   ))}
                 </div>
               )}
             </div>
           </div>
         ))}
+
 
         {loading && (
           <div className="message-row assistant">
