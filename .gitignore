@@ -26,3 +26,5 @@ data/
 
 # Logs
 *.log
+# Local dependency backups
+requirements-before-*.txt
