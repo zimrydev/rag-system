@@ -1,3 +1,4 @@
+from typing import Literal
 from services.document_view_service import view_document
 from services.replacement_service import (
     replace_document,
@@ -22,7 +23,7 @@ from fastapi import FastAPI, HTTPException, File, UploadFile, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from services.rag_service import answer_question
+from services.chat_service import process_chat
 from services.vector_store import get_chunk_count
 
 from services.upload_service import (
@@ -69,6 +70,13 @@ class ChatRequest(BaseModel):
         ge=1,
         le=5
     )
+
+    mode: Literal[
+        "auto",
+        "general",
+        "knowledge"
+    ] = "knowledge"
+
 
 class WebsiteRequest(BaseModel):
 
@@ -298,9 +306,10 @@ def chat(request: ChatRequest):
 
     try:
 
-        result = answer_question(
+        result = process_chat(
             question=request.question,
-            top_k=request.top_k
+            top_k=request.top_k,
+            mode=request.mode
         )
 
         return result
@@ -321,11 +330,14 @@ def chat(request: ChatRequest):
 
     except Exception:
 
-        logger.exception("RAG processing failed")
+        logger.exception("Chat processing failed")
 
         raise HTTPException(
             status_code=500,
-            detail="An error occurred while processing your question."
+            detail=(
+                "An error occurred while "
+                "processing your question."
+            )
         )
 
 

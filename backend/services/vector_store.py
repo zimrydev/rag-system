@@ -81,9 +81,11 @@ def add_chunks(chunks: list[dict]) -> int:
     return len(chunks)
 
 
+
 def search_chunks(
     query: str,
-    top_k: int = 3
+    top_k: int = 3,
+    where: dict | None = None
 ) -> list[dict]:
 
     if not query.strip():
@@ -101,15 +103,20 @@ def search_chunks(
 
     query_embedding = generate_query_embedding(query)
 
-    results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=min(top_k, total_chunks),
-        include=[
+    query_options = {
+        "query_embeddings": [query_embedding],
+        "n_results": min(top_k, total_chunks),
+        "include": [
             "documents",
             "metadatas",
             "distances"
         ]
-    )
+    }
+
+    if where is not None:
+        query_options["where"] = where
+
+    results = collection.query(**query_options)
 
     retrieved_chunks = []
 
@@ -128,6 +135,7 @@ def search_chunks(
         })
 
     return retrieved_chunks
+
 
 
 def get_chunk_count() -> int:
@@ -398,3 +406,30 @@ def replace_source_records(
         "removed_stale_chunks": len(stale_ids),
         "remaining_chunks": get_chunk_count()
     }
+
+def get_indexed_chunks() -> list[dict]:
+    """
+    Read indexed text and metadata without
+    loading stored embedding vectors.
+    """
+
+    collection = get_collection()
+
+    results = collection.get(
+        include=["documents", "metadatas"]
+    )
+
+    chunks = []
+
+    for text, metadata in zip(
+        results["documents"],
+        results["metadatas"]
+    ):
+        chunks.append({
+            "text": text,
+            "source": metadata["source"],
+            "page": metadata["page"],
+            "chunk_index": metadata["chunk_index"]
+        })
+
+    return chunks

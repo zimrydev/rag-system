@@ -46,6 +46,7 @@ function App() {
   const [connected, setConnected] = useState(false);
   const [chunkCount, setChunkCount] = useState(0);
   const [knowledgeRefreshKey, setKnowledgeRefreshKey] = useState(0);
+  const [chatMode, setChatMode] = useState("auto");
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -103,9 +104,10 @@ function App() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
+          body: JSON.stringify({
           question: currentQuestion,
           top_k: 3,
+          mode: chatMode,
         }),
       });
 
@@ -125,6 +127,7 @@ function App() {
           role: "assistant",
           content: data.answer,
           sources: data.sources || [],
+          responseType: data.response_type || "knowledge",
         },
       ]);
 
@@ -229,6 +232,15 @@ function App() {
             key={index}
           >
             <div className="message">
+                {message.role === "assistant" && message.responseType && (
+                  <div
+                    className={`response-type ${message.responseType}`}
+                  >
+                    {message.responseType === "knowledge"
+                      ? "Knowledge response"
+                      : "General AI response"}
+                  </div>
+                )}
               <div className="message-content">
                 {message.content}
               </div>
@@ -295,6 +307,59 @@ function App() {
 
         <div ref={messagesEndRef} />
       </main>
+
+      <div className="chat-mode-selector">
+        <span className="chat-mode-label">Chat mode</span>
+
+        <div className="chat-mode-options">
+          <button
+            type="button"
+            className={`mode-button ${
+              chatMode === "auto" ? "active" : ""
+            }`}
+            onClick={() => setChatMode("auto")}
+            disabled={loading}
+            aria-pressed={chatMode === "auto"}
+          >
+            Auto
+          </button>
+
+          <button
+            type="button"
+            className={`mode-button ${
+              chatMode === "knowledge" ? "active" : ""
+            }`}
+            onClick={() => setChatMode("knowledge")}
+            disabled={loading}
+            aria-pressed={chatMode === "knowledge"}
+          >
+            Knowledge
+          </button>
+
+          <button
+            type="button"
+            className={`mode-button ${
+              chatMode === "general" ? "active" : ""
+            }`}
+            onClick={() => setChatMode("general")}
+            disabled={loading}
+            aria-pressed={chatMode === "general"}
+          >
+            General AI
+          </button>
+        </div>
+
+        <p className="chat-mode-description">
+          {chatMode === "auto" &&
+            "Automatically selects the appropriate AI response."}
+
+          {chatMode === "knowledge" &&
+            "Searches your indexed documents and websites."}
+
+          {chatMode === "general" &&
+            "General AI conversations with knowledge safeguards."}
+        </p>
+      </div>
 
       <form
         className="input-container"
