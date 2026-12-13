@@ -9,12 +9,21 @@ from pathlib import Path
 import pymupdf
 
 
+
 def load_pdf(file_path: str) -> list[dict]:
     documents = []
 
     with pymupdf.open(file_path) as pdf:
-        for page_number, page in enumerate(pdf, start=1):
-            text = page.get_text().strip()
+        for page_index in range(pdf.page_count):
+            page = pdf.load_page(page_index)
+            page_number = page_index + 1
+
+            raw_text = page.get_text("text")
+
+            if not isinstance(raw_text, str):
+                raise TypeError("Expected PDF text to be a string.")
+
+            text = raw_text.strip()
 
             if text:
                 documents.append({

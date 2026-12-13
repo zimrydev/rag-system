@@ -3,7 +3,7 @@ import hashlib
 from pathlib import Path
 
 import chromadb
-
+import numpy as np
 from services.embeddings import (
     generate_embeddings,
     generate_query_embedding
@@ -74,7 +74,7 @@ def add_chunks(chunks: list[dict]) -> int:
     collection.upsert(
         ids=ids,
         documents=texts,
-        embeddings=embeddings,
+        embeddings=np.asarray(embeddings, dtype=np.float32),
         metadatas=metadatas
     )
 
@@ -118,14 +118,38 @@ def search_chunks(
 
     results = collection.query(**query_options)
 
+    documents = results["documents"]
+    metadatas = results["metadatas"]
+    distances = results["distances"]
+
+    if (
+        documents is None
+        or metadatas is None
+        or distances is None
+    ):
+        raise RuntimeError(
+            "ChromaDB returned incomplete query results."
+        )
+
+    if not documents or not metadatas or not distances:
+        return []
+
+    if not (
+        len(documents[0])
+        == len(metadatas[0])
+        == len(distances[0])
+    ):
+        raise RuntimeError(
+            "ChromaDB query result lengths do not match."
+        )
+
     retrieved_chunks = []
 
     for text, metadata, distance in zip(
-        results["documents"][0],
-        results["metadatas"][0],
-        results["distances"][0]
+        documents[0],
+        metadatas[0],
+        distances[0]
     ):
-
         retrieved_chunks.append({
             "text": text,
             "source": metadata["source"],
@@ -135,6 +159,7 @@ def search_chunks(
         })
 
     return retrieved_chunks
+
 
 
 
@@ -278,14 +303,13 @@ def snapshot_source_records(source: str) -> dict:
 
     embeddings = results["embeddings"]
 
+    if isinstance(embeddings, np.ndarray):
+        embeddings = embeddings.tolist()
+
     return {
         "ids": list(results["ids"]),
         "documents": results["documents"],
-        "embeddings": (
-            embeddings.tolist()
-            if hasattr(embeddings, "tolist")
-            else embeddings
-        ),
+        "embeddings": embeddings,
         "metadatas": results["metadatas"]
     }
 
@@ -419,12 +443,22 @@ def get_indexed_chunks() -> list[dict]:
         include=["documents", "metadatas"]
     )
 
+    documents = results["documents"]
+    metadatas = results["metadatas"]
+
+    if documents is None or metadatas is None:
+        raise RuntimeError(
+            "ChromaDB returned incomplete indexed records."
+        )
+
+    if len(documents) != len(metadatas):
+        raise RuntimeError(
+            "Indexed document and metadata counts do not match."
+        )
+
     chunks = []
 
-    for text, metadata in zip(
-        results["documents"],
-        results["metadatas"]
-    ):
+    for text, metadata in zip(documents, metadatas):
         chunks.append({
             "text": text,
             "source": metadata["source"],

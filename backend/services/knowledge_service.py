@@ -50,7 +50,7 @@ def list_knowledge_sources() -> list[dict]:
 
         source = metadata.get("source")
 
-        if not source:
+        if not isinstance(source, str) or not source.strip():
             continue
 
         if source not in sources:
