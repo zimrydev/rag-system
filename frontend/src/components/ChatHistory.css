@@ -1,0 +1,333 @@
+
+/* ========================================
+   Conversation History Sidebar
+======================================== */
+
+.chat-history {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 290px;
+  min-width: 0;
+  padding: 16px;
+  background: #111c2e;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  box-sizing: border-box;
+}
+
+
+/* Header */
+
+.history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.history-heading h2 {
+  margin: 0;
+  color: #f1f5f9;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.history-refresh-button {
+  padding: 6px 9px;
+  background: transparent;
+  color: #94a3b8;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.history-refresh-button:hover:not(:disabled) {
+  background: #334155;
+  color: #f1f5f9;
+}
+
+
+/* New conversation */
+
+.history-new-button {
+  width: 100%;
+  padding: 13px;
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.history-new-button:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+
+/* Search */
+
+.history-search,
+.history-rename-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.history-search::placeholder {
+  color: #94a3b8;
+}
+
+.history-search:focus,
+.history-rename-form input:focus {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+
+/* Conversation list */
+
+.history-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  max-height: 65dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #475569 transparent;
+}
+
+.history-item {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 9px;
+  padding: 10px;
+  min-width: 0;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.history-item:hover {
+  border-color: #64748b;
+}
+
+.history-item.active {
+  background: #172f50;
+  border-color: #3b82f6;
+}
+
+.history-select-button {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 0 10px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.history-title {
+  display: block;
+  width: 100%;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-date {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+
+/* Conversation actions */
+
+.history-action-row {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.history-action-row button {
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.history-rename-button,
+.history-cancel-button {
+  color: #cbd5e1;
+  background: transparent;
+  border: 1px solid #475569;
+}
+
+.history-rename-button:hover:not(:disabled),
+.history-cancel-button:hover:not(:disabled) {
+  background: #334155;
+}
+
+.history-delete-button {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid #991b1b;
+}
+
+.history-delete-button:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.history-save-button {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #2563eb;
+}
+
+.history-save-button:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.history-rename-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+
+/* Delete confirmation */
+
+.history-confirmation {
+  padding: 12px;
+  background: #1e293b;
+  border: 1px solid #991b1b;
+  border-radius: 9px;
+}
+
+.history-confirmation h3 {
+  margin: 0 0 10px;
+  color: #fca5a5;
+  font-size: 14px;
+}
+
+.history-confirmation strong {
+  display: block;
+  color: #e2e8f0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.history-confirmation p {
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.history-danger-button {
+  background: #dc2626;
+  border: 1px solid #dc2626;
+  color: #ffffff;
+}
+
+.history-danger-button:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+
+/* Loading, empty and error states */
+
+.history-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #93c5fd;
+  font-size: 12px;
+}
+
+.history-notice .spinner {
+  width: 14px;
+  height: 14px;
+}
+
+.history-empty {
+  padding: 18px 8px;
+  margin: 0;
+  color: #94a3b8;
+  font-size: 13px;
+  text-align: center;
+  line-height: 1.6;
+}
+
+.history-error {
+  padding: 10px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid #991b1b;
+  border-radius: 8px;
+  color: #fca5a5;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.history-footer {
+  padding-top: 12px;
+  border-top: 1px solid #334155;
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: center;
+}
+
+.chat-history button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+
+/* Responsive sidebar */
+
+@media (max-width: 900px) {
+  .chat-history {
+    width: 250px;
+    padding: 12px;
+  }
+}
+
+@media (max-width: 700px) {
+  .chat-history {
+    width: 100%;
+  }
+
+  .history-list {
+    max-height: 260px;
+  }
+}

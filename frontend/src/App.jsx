@@ -5,7 +5,42 @@ import DocumentUpload from "./components/DocumentUpload";
 import WebsiteIngestion from "./components/WebsiteIngestion";
 import KnowledgeManagement from "./components/KnowledgeManagement";
 import SourceLink from "./components/SourceLink";
-const API_URL = "http://127.0.0.1:8000";
+import ChatHistory from "./components/ChatHistory";
+
+import {
+  API_URL,
+  listSessions,
+  createSession,
+  getSession,
+  renameSession,
+  deleteSession,
+  sendChatMessage,
+  normalizeMessages,
+} from "./services/chatApi";
+
+const ACTIVE_SESSION_KEY = "rag.activeSessionId";
+function readActiveSessionId() {
+  try {
+    return localStorage.getItem(ACTIVE_SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeActiveSessionId(sessionId) {
+  try {
+    if (sessionId) {
+      localStorage.setItem(
+        ACTIVE_SESSION_KEY,
+        sessionId
+      );
+    } else {
+      localStorage.removeItem(ACTIVE_SESSION_KEY);
+    }
+  } catch {
+    // Chat remains usable when storage is unavailable.
+  }
+}
 
 function isWebsiteSource(source) {
   try {
@@ -47,11 +82,86 @@ function App() {
   const [chunkCount, setChunkCount] = useState(0);
   const [knowledgeRefreshKey, setKnowledgeRefreshKey] = useState(0);
   const [chatMode, setChatMode] = useState("auto");
-  const messagesEndRef = useRef(null);
+
+// Conversation history state
+const [sessions, setSessions] = useState([]);
+const [activeSessionId, setActiveSessionId] =
+  useState(null);
+
+const [historyLoading, setHistoryLoading] =
+  useState(true);
+
+const [historyError, setHistoryError] =
+  useState("");
+
+const [sessionBusy, setSessionBusy] =
+  useState(false);
+
+const messagesEndRef = useRef(null);
+const operationRef = useRef(false);
 
   useEffect(() => {
-    checkBackend();
-  }, []);
+  checkBackend();
+
+  let cancelled = false;
+
+  async function initializeHistory() {
+    setHistoryLoading(true);
+    setHistoryError("");
+
+    try {
+      const savedSessions = await listSessions();
+
+      if (cancelled) {
+        return;
+      }
+
+      setSessions(savedSessions);
+
+      const storedId = readActiveSessionId();
+
+      const selectedSession = savedSessions.find(
+        (session) => session.id === storedId
+      );
+
+      if (!selectedSession) {
+        storeActiveSessionId(null);
+        return;
+      }
+
+      const details = await getSession(
+        selectedSession.id
+      );
+
+      if (cancelled) {
+        return;
+      }
+
+      setActiveSessionId(details.id);
+
+      setMessages(
+        normalizeMessages(details.messages)
+      );
+    } catch (err) {
+      if (!cancelled) {
+        setHistoryError(
+          err.message ||
+            "Unable to load conversation history."
+        );
+      }
+    } finally {
+      if (!cancelled) {
+        setHistoryLoading(false);
+      }
+    }
+  }
+
+  initializeHistory();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -77,75 +187,320 @@ function App() {
     }
   }
 
-  async function handleSubmit(event) {
-    event.preventDefault();
+async function refreshSessions() {
+  try {
+    const data = await listSessions();
 
-    const currentQuestion = question.trim();
+    setSessions(data);
+    setHistoryError("");
 
-    if (!currentQuestion || loading) {
-      return;
+    return data;
+  } catch (err) {
+    setHistoryError(
+      err.message ||
+        "Unable to refresh conversations."
+    );
+
+    return null;
+  }
+}
+
+
+function beginSessionOperation() {
+  if (
+    operationRef.current ||
+    historyLoading ||
+    loading
+  ) {
+    return false;
+  }
+
+  operationRef.current = true;
+  setSessionBusy(true);
+
+  return true;
+}
+
+
+function endSessionOperation() {
+  operationRef.current = false;
+  setSessionBusy(false);
+}
+
+
+function activateSession(sessionId, nextMessages = []) {
+  setActiveSessionId(sessionId);
+  storeActiveSessionId(sessionId);
+
+  setMessages(nextMessages);
+  setQuestion("");
+  setError("");
+}
+
+
+async function handleNewChat() {
+  if (!beginSessionOperation()) {
+    return;
+  }
+
+  try {
+    setHistoryError("");
+
+    const session = await createSession();
+
+    activateSession(session.id);
+
+    setSessions((previous) => [
+      session,
+      ...previous.filter(
+        (item) => item.id !== session.id
+      ),
+    ]);
+
+    await refreshSessions();
+  } catch (err) {
+    setHistoryError(
+      err.message || "Unable to create conversation."
+    );
+  } finally {
+    endSessionOperation();
+  }
+}
+
+
+async function handleSelectSession(sessionId) {
+  if (sessionId === activeSessionId) {
+    return;
+  }
+
+  if (!beginSessionOperation()) {
+    return;
+  }
+
+  try {
+    setHistoryError("");
+
+    const session = await getSession(sessionId);
+
+    activateSession(
+      session.id,
+      normalizeMessages(session.messages)
+    );
+  } catch (err) {
+    setHistoryError(
+      err.message || "Unable to open conversation."
+    );
+
+    if (err.status === 404) {
+      await refreshSessions();
+    }
+  } finally {
+    endSessionOperation();
+  }
+}
+
+
+async function handleRenameSession(sessionId, title) {
+  if (!beginSessionOperation()) {
+    throw new Error(
+      "Another operation is in progress."
+    );
+  }
+
+  try {
+    const updated = await renameSession(
+      sessionId,
+      title
+    );
+
+    setSessions((previous) =>
+      previous.map((session) =>
+        session.id === sessionId
+          ? updated
+          : session
+      )
+    );
+
+    await refreshSessions();
+  } finally {
+    endSessionOperation();
+  }
+}
+
+
+async function handleDeleteSession(sessionId) {
+  if (!beginSessionOperation()) {
+    throw new Error(
+      "Another operation is in progress."
+    );
+  }
+
+  try {
+    await deleteSession(sessionId);
+
+    setSessions((previous) =>
+      previous.filter(
+        (session) => session.id !== sessionId
+      )
+    );
+
+    if (activeSessionId === sessionId) {
+      activateSession(null);
     }
 
-    setError("");
-    setQuestion("");
-    setLoading(true);
+    await refreshSessions();
+  } finally {
+    endSessionOperation();
+  }
+}
 
-    setMessages((previous) => [
-      ...previous,
+
+async function handleRefreshHistory() {
+  if (!beginSessionOperation()) {
+    return;
+  }
+
+  try {
+    await refreshSessions();
+  } finally {
+    endSessionOperation();
+  }
+}
+
+async function handleSubmit(event) {
+  event.preventDefault();
+
+  const currentQuestion = question.trim();
+
+  if (
+    !currentQuestion ||
+    loading ||
+    historyLoading ||
+    sessionBusy ||
+    operationRef.current
+  ) {
+    return;
+  }
+
+  operationRef.current = true;
+
+  const previousMessages = messages;
+  let sessionId = activeSessionId;
+
+  setError("");
+  setQuestion("");
+  setLoading(true);
+
+  try {
+    // Create a session automatically when necessary.
+    if (!sessionId) {
+      const session = await createSession();
+
+      sessionId = session.id;
+
+      setActiveSessionId(sessionId);
+      storeActiveSessionId(sessionId);
+
+      setSessions((previous) => [
+        session,
+        ...previous,
+      ]);
+    }
+
+    // Display the user message immediately.
+    setMessages([
+      ...previousMessages,
       {
         role: "user",
         content: currentQuestion,
+        sources: [],
       },
     ]);
 
-    try {
-      const response = await fetch(`${API_URL}/api/chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-          body: JSON.stringify({
-          question: currentQuestion,
-          top_k: 3,
-          mode: chatMode,
-        }),
-      });
+    // Generate and persist the completed turn.
+    const data = await sendChatMessage({
+      question: currentQuestion,
+      sessionId,
+      mode: chatMode,
+      topK: 3,
+    });
 
-      const data = await response.json();
+    // Replace temporary messages with saved IDs.
+    setMessages([
+      ...previousMessages,
+      {
+        id: data.user_message_id,
+        role: "user",
+        content: currentQuestion,
+        sources: [],
+      },
+      {
+        id: data.assistant_message_id,
+        role: "assistant",
+        content: data.answer,
+        sources: data.sources || [],
+        responseType:
+          data.response_type || "knowledge",
+      },
+    ]);
 
-      if (!response.ok) {
-        throw new Error(
-          typeof data.detail === "string"
-            ? data.detail
-            : "Unable to process your question."
+    // Update the automatically generated title.
+    setSessions((previous) =>
+      previous.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              title:
+                data.session_title || session.title,
+            }
+          : session
+      )
+    );
+
+    setConnected(true);
+
+    await refreshSessions();
+  } catch (err) {
+    setMessages(previousMessages);
+    setQuestion(currentQuestion);
+
+    setError(
+      err.message || "Something went wrong."
+    );
+
+    // Reconcile with PostgreSQL in case the response
+    // was lost after the backend committed the turn.
+    if (sessionId) {
+      try {
+        const saved = await getSession(sessionId);
+
+        setMessages(
+          normalizeMessages(saved.messages)
         );
+
+        if (
+          saved.messages.length >
+          previousMessages.length
+        ) {
+          setQuestion("");
+        }
+      } catch (recoveryError) {
+        if (recoveryError.status === 404) {
+          setActiveSessionId(null);
+          storeActiveSessionId(null);
+          setMessages([]);
+        }
       }
-
-      setMessages((previous) => [
-        ...previous,
-        {
-          role: "assistant",
-          content: data.answer,
-          sources: data.sources || [],
-          responseType: data.response_type || "knowledge",
-        },
-      ]);
-
-      setConnected(true);
-    } catch (err) {
-      setError(err.message || "Something went wrong.");
-      setQuestion(currentQuestion);
-    } finally {
-      setLoading(false);
-      checkBackend();
     }
-  }
 
-  function clearConversation() {
-    setMessages([]);
-    setError("");
-    setQuestion("");
+    await refreshSessions();
+  } finally {
+    operationRef.current = false;
+    setLoading(false);
+
+    checkBackend();
   }
+}
 
   return (
     <div className="app">
@@ -159,10 +514,12 @@ function App() {
 
         <button
           className="secondary-button"
-          onClick={clearConversation}
-          disabled={loading}
+          onClick={handleNewChat}
+          disabled={
+            loading || historyLoading || sessionBusy
+          }
         >
-          Clear Chat
+          + New Chat
         </button>
       </header>
 
@@ -185,6 +542,22 @@ function App() {
         </button>
       </div>
       
+      <div className="workspace-layout">
+  <ChatHistory
+    sessions={sessions}
+    activeSessionId={activeSessionId}
+    loading={historyLoading}
+    disabled={loading || sessionBusy}
+    error={historyError}
+    onNewChat={handleNewChat}
+    onSelectSession={handleSelectSession}
+    onRenameSession={handleRenameSession}
+    onDeleteSession={handleDeleteSession}
+    onRefresh={handleRefreshHistory}
+  />
+
+  <section className="workspace-main">
+
       {/* Document Upload Component */}
       <DocumentUpload
        apiBaseUrl={API_URL}
@@ -229,7 +602,7 @@ function App() {
         {messages.map((message, index) => (
           <div
             className={`message-row ${message.role}`}
-            key={index}
+            key={message.id || `temporary-${index}`}
           >
             <div className="message">
                 {message.role === "assistant" && message.responseType && (
@@ -318,7 +691,9 @@ function App() {
               chatMode === "auto" ? "active" : ""
             }`}
             onClick={() => setChatMode("auto")}
-            disabled={loading}
+            disabled={
+              loading || historyLoading || sessionBusy
+            }
             aria-pressed={chatMode === "auto"}
           >
             Auto
@@ -330,7 +705,9 @@ function App() {
               chatMode === "knowledge" ? "active" : ""
             }`}
             onClick={() => setChatMode("knowledge")}
-            disabled={loading}
+            disabled={
+              loading || historyLoading || sessionBusy
+            }
             aria-pressed={chatMode === "knowledge"}
           >
             Knowledge
@@ -342,7 +719,9 @@ function App() {
               chatMode === "general" ? "active" : ""
             }`}
             onClick={() => setChatMode("general")}
-            disabled={loading}
+            disabled={
+              loading || historyLoading || sessionBusy
+            }
             aria-pressed={chatMode === "general"}
           >
             General AI
@@ -373,7 +752,9 @@ function App() {
           placeholder="Ask a question about your documents or websites..."
           maxLength={1000}
           rows={2}
-          disabled={loading}
+          disabled={
+            loading || historyLoading || sessionBusy
+          }
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&
@@ -389,15 +770,24 @@ function App() {
         <button
           className="send-button"
           type="submit"
-          disabled={loading || !question.trim()}
+          disabled={
+            loading ||
+            historyLoading ||
+            sessionBusy ||
+            !question.trim()
+          }
         >
           {loading ? "Thinking..." : "Send"}
         </button>
       </form>
 
-      <footer>
-        Powered by FastAPI, React, ChromaDB and Ollama
-      </footer>
+        </section>
+</div>
+
+<footer>
+  Powered by FastAPI, React, PostgreSQL,
+  ChromaDB and Ollama
+</footer>
     </div>
   );
 }

@@ -1613,3 +1613,70 @@ footer {
     font-size: 12px;
   }
 }
+
+/* ========================================
+   Persistent Chat Workspace
+======================================== */
+
+.workspace-layout {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+}
+
+.workspace-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.workspace-layout > .chat-history {
+  width: 100%;
+  position: sticky;
+  top: 16px;
+}
+
+.workspace-main > .chat-container {
+  min-width: 0;
+  min-height: 350px;
+}
+
+.workspace-main > .input-container {
+  min-width: 0;
+}
+
+.workspace-main .message {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .workspace-layout {
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+@media (max-width: 800px) {
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-layout > .chat-history {
+    position: static;
+    width: 100%;
+  }
+
+  .workspace-layout .history-list {
+    max-height: 260px;
+  }
+
+  .workspace-main > .chat-container {
+    min-height: 280px;
+  }
+}
