@@ -1,4 +1,3 @@
-
 import uuid
 from datetime import datetime, timezone
 
@@ -71,6 +70,12 @@ class ChatMessage(Base):
             "role IN ('user', 'assistant')",
             name="check_message_role",
         ),
+        CheckConstraint(
+            "response_type IS NULL OR "
+            "(role = 'assistant' AND "
+            "response_type IN ('general', 'knowledge'))",
+            name="check_message_response_type",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -97,6 +102,11 @@ class ChatMessage(Base):
     content: Mapped[str] = mapped_column(
         Text,
         nullable=False,
+    )
+
+    response_type: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
