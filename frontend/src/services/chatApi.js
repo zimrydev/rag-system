@@ -182,3 +182,153 @@ export function normalizeMessages(messages) {
 
   return messages.map(normalizeMessage);
 }
+
+export async function streamChatMessage({
+  question,
+  sessionId = null,
+  mode = "auto",
+  topK = 3,
+  onStart,
+  onToken,
+}) {
+  const payload = {
+    question,
+    top_k: topK,
+    mode,
+  };
+
+  if (sessionId) {
+    payload.session_id = sessionId;
+  }
+
+  let response;
+
+  try {
+    response = await fetch(
+      `${API_URL}/api/chat/stream`,
+      {
+        method: "POST",
+
+        headers: {
+          "Content-Type": "application/json",
+        },
+
+        body: JSON.stringify(payload),
+      }
+    );
+  } catch {
+    throw new ChatApiError(
+      "Unable to connect to the backend."
+    );
+  }
+
+  if (!response.ok) {
+    let data;
+
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+
+    throw new ChatApiError(
+      typeof data?.detail === "string"
+        ? data.detail
+        : `Request failed (HTTP ${response.status}).`,
+      response.status
+    );
+  }
+
+  if (!response.body) {
+    throw new ChatApiError(
+      "Streaming response is unavailable."
+    );
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+
+  let buffer = "";
+  let finalResult = null;
+
+  function processLine(line) {
+    if (!line.trim()) {
+      return;
+    }
+
+    let event;
+
+    try {
+      event = JSON.parse(line);
+    } catch {
+      throw new ChatApiError(
+        "Invalid streaming response."
+      );
+    }
+
+    if (event.type === "start") {
+      onStart?.(event.response_type);
+    }
+
+    if (event.type === "token") {
+      onToken?.(event.content);
+    }
+
+    if (event.type === "done") {
+      finalResult = event;
+    }
+
+    if (event.type === "error") {
+      throw new ChatApiError(
+        event.message ||
+          "Streaming response failed.",
+        event.status ?? null
+      );
+    }
+  }
+
+  try {
+    while (true) {
+      const { done, value } =
+        await reader.read();
+
+      if (done) {
+        break;
+      }
+
+      buffer += decoder.decode(value, {
+        stream: true,
+      });
+
+      const lines = buffer.split("\n");
+
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        processLine(line);
+      }
+    }
+
+    buffer += decoder.decode();
+
+    if (buffer.trim()) {
+      processLine(buffer);
+    }
+
+    if (!finalResult) {
+      throw new ChatApiError(
+        "The AI response ended unexpectedly."
+      );
+    }
+
+    return finalResult;
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // The stream may already be closed.
+    }
+
+    reader.releaseLock();
+  }
+}

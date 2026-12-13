@@ -14,7 +14,7 @@ import {
   getSession,
   renameSession,
   deleteSession,
-  sendChatMessage,
+  streamChatMessage,
   normalizeMessages,
 } from "./services/chatApi";
 
@@ -385,14 +385,37 @@ async function handleSubmit(event) {
   operationRef.current = true;
 
   const previousMessages = messages;
+
   let sessionId = activeSessionId;
+  let streamedAnswer = "";
+  let responseType = null;
 
   setError("");
   setQuestion("");
   setLoading(true);
 
+  const temporaryUser = {
+    role: "user",
+    content: currentQuestion,
+    sources: [],
+  };
+
+  function displayStreamingAnswer() {
+    setMessages([
+      ...previousMessages,
+      temporaryUser,
+      {
+        role: "assistant",
+        content: streamedAnswer,
+        responseType,
+        sources: [],
+        streaming: true,
+      },
+    ]);
+  }
+
   try {
-    // Create a session automatically when necessary.
+    // Create a session if necessary.
     if (!sessionId) {
       const session = await createSession();
 
@@ -407,25 +430,31 @@ async function handleSubmit(event) {
       ]);
     }
 
-    // Display the user message immediately.
+    // Display the user question immediately.
     setMessages([
       ...previousMessages,
-      {
-        role: "user",
-        content: currentQuestion,
-        sources: [],
-      },
+      temporaryUser,
     ]);
 
-    // Generate and persist the completed turn.
-    const data = await sendChatMessage({
+    // Receive actual AI-generated chunks.
+    const data = await streamChatMessage({
       question: currentQuestion,
       sessionId,
       mode: chatMode,
       topK: 3,
+
+      onStart: (type) => {
+        responseType = type;
+      },
+
+      onToken: (token) => {
+        streamedAnswer += token;
+
+        displayStreamingAnswer();
+      },
     });
 
-    // Replace temporary messages with saved IDs.
+    // Replace temporary messages with saved messages.
     setMessages([
       ...previousMessages,
       {
@@ -441,17 +470,19 @@ async function handleSubmit(event) {
         sources: data.sources || [],
         responseType:
           data.response_type || "knowledge",
+        streaming: false,
       },
     ]);
 
-    // Update the automatically generated title.
+    // Update automatic conversation title.
     setSessions((previous) =>
       previous.map((session) =>
         session.id === sessionId
           ? {
               ...session,
               title:
-                data.session_title || session.title,
+                data.session_title ||
+                session.title,
             }
           : session
       )
@@ -460,16 +491,20 @@ async function handleSubmit(event) {
     setConnected(true);
 
     await refreshSessions();
+
   } catch (err) {
+
+    // Remove incomplete temporary responses.
     setMessages(previousMessages);
     setQuestion(currentQuestion);
 
     setError(
-      err.message || "Something went wrong."
+      err.message ||
+        "Unable to complete the response."
     );
 
-    // Reconcile with PostgreSQL in case the response
-    // was lost after the backend committed the turn.
+    // Recover saved messages if the connection
+    // failed after PostgreSQL committed the answer.
     if (sessionId) {
       try {
         const saved = await getSession(sessionId);
@@ -616,6 +651,15 @@ async function handleSubmit(event) {
                 )}
               <div className="message-content">
                 {message.content}
+
+                {message.streaming && (
+                  <span
+                    className="streaming-cursor"
+                    aria-hidden="true"
+                  >
+                    ▍
+                  </span>
+                )}
               </div>
 
               {message.sources?.length > 0 && (
@@ -663,7 +707,9 @@ async function handleSubmit(event) {
         ))}
 
 
-        {loading && (
+        {loading && !messages.some(
+          (message) => message.streaming
+        ) && (
           <div className="message-row assistant">
             <div className="message loading">
               <span className="spinner" />

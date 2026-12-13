@@ -1,3 +1,8 @@
+import json
+
+from fastapi.responses import StreamingResponse
+
+from services.streaming_service import process_chat_stream
 import uuid
 from typing import Literal
 from services.document_view_service import view_document
@@ -36,6 +41,7 @@ from services.history_service import (
     rename_session,
     delete_session,
     save_chat_turn,
+    get_session_messages,
 )
 from services.chat_service import process_chat
 from services.vector_store import get_chunk_count
@@ -335,7 +341,9 @@ def chat(request: ChatRequest):
         )
 
     try:
-        # Step 1: Validate the session before AI generation.
+        # Step 1: Validate session and load recent history.
+        history = []
+
         if request.session_id is not None:
 
             with SessionLocal() as db:
@@ -348,13 +356,28 @@ def chat(request: ChatRequest):
                 if session is None:
                     raise SessionNotFoundError("Chat session not found.")
 
-        # Step 2: Generate the AI response.
+                # Load the last four conversation messages.
+                history = get_session_messages(
+                    db,
+                    request.session_id,
+                )[-4:]
+
+        # Step 2: Generate context-aware AI response.
         # No PostgreSQL transaction is held here.
-        result = process_chat(
-            question=request.question,
-            top_k=request.top_k,
-            mode=request.mode,
-        )
+
+        if history:
+            result = process_chat(
+                question=request.question,
+                top_k=request.top_k,
+                mode=request.mode,
+                history=history,
+            )
+        else:
+            result = process_chat(
+                question=request.question,
+                top_k=request.top_k,
+                mode=request.mode,
+            )
 
         # Step 3: Preserve backward compatibility.
         if request.session_id is None:
@@ -372,7 +395,7 @@ def chat(request: ChatRequest):
                 sources=result.get("sources", []),
             )
 
-        # Step 5: Return the answer and saved identifiers.
+        # Step 5: Return answer and saved identifiers.
         return {
             **result,
             "session_id": str(request.session_id),
@@ -767,3 +790,148 @@ def delete_session_endpoint(
             status_code=500,
             detail="Unable to delete conversation.",
         ) from error
+
+
+@app.post("/api/chat/stream")
+def chat_stream(request: ChatRequest):
+
+    if not request.question.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty.",
+        )
+
+    history = []
+
+    # Validate session and load history before streaming.
+    try:
+
+        if request.session_id is not None:
+
+            with SessionLocal() as db:
+
+                session = db.get(
+                    ChatSession,
+                    request.session_id,
+                )
+
+                if session is None:
+                    raise SessionNotFoundError("Chat session not found.")
+
+                history = get_session_messages(
+                    db,
+                    request.session_id,
+                )[-4:]
+
+    except SessionNotFoundError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+    except Exception as error:
+        logger.exception("Unable to load streaming chat history")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to load conversation.",
+        ) from error
+
+    def encode_event(event: dict) -> str:
+        return (
+            json.dumps(
+                event,
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+
+    def generate_events():
+
+        try:
+
+            for event in process_chat_stream(
+                question=request.question,
+                top_k=request.top_k,
+                mode=request.mode,
+                history=history,
+            ):
+
+                if event["type"] == "done":
+
+                    # Save only a completed answer.
+                    if request.session_id is not None:
+
+                        with SessionLocal() as db:
+
+                            saved_turn = save_chat_turn(
+                                db=db,
+                                session_id=request.session_id,
+                                question=event["question"],
+                                answer=event["answer"],
+                                response_type=event["response_type"],
+                                sources=event["sources"],
+                            )
+
+                        event = {
+                            **event,
+                            "session_id": str(request.session_id),
+                            "session_title": saved_turn["session"]["title"],
+                            "user_message_id": saved_turn["user_message"]["id"],
+                            "assistant_message_id": saved_turn["assistant_message"][
+                                "id"
+                            ],
+                        }
+
+                yield encode_event(event)
+
+        except SessionNotFoundError:
+
+            yield encode_event(
+                {
+                    "type": "error",
+                    "message": "Chat session not found.",
+                    "status": 404,
+                }
+            )
+
+        except requests.exceptions.Timeout:
+
+            yield encode_event(
+                {
+                    "type": "error",
+                    "message": "The AI model took too long to respond.",
+                    "status": 504,
+                }
+            )
+
+        except requests.exceptions.RequestException:
+
+            yield encode_event(
+                {
+                    "type": "error",
+                    "message": "Unable to communicate with Ollama.",
+                    "status": 503,
+                }
+            )
+
+        except Exception:
+
+            logger.exception("Streaming chat failed")
+
+            yield encode_event(
+                {
+                    "type": "error",
+                    "message": "Unable to complete the AI response.",
+                    "status": 500,
+                }
+            )
+
+    return StreamingResponse(
+        generate_events(),
+        media_type="application/x-ndjson",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

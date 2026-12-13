@@ -11,6 +11,7 @@ from services.conversation_service import (
 )
 
 from services.rag_service import answer_question
+from services.context_service import resolve_question
 
 
 VALID_MODES = {
@@ -27,7 +28,8 @@ def process_chat(
     history: list[dict] | None = None,
 ) -> dict:
     """
-    Process a message using general AI or knowledge RAG.
+    Process a message using general AI or
+    context-aware knowledge RAG.
     """
 
     question = question.strip()
@@ -41,12 +43,20 @@ def process_chat(
     if not 1 <= top_k <= 5:
         raise ValueError("top_k must be between 1 and 5.")
 
+    # Resolve conversational follow-up questions.
+    resolved_question = question
+
+    if history and mode != "general":
+        resolved_question = resolve_question(
+            question=question,
+            history=history,
+        )
+
     # Determine the response route.
     if mode == "knowledge":
         intent = KNOWLEDGE
 
     elif mode == "general":
-        # Preserve safeguards for explicit company questions.
         intent = (
             KNOWLEDGE
             if requires_knowledge(question)
@@ -54,7 +64,7 @@ def process_chat(
         )
 
     else:
-        intent = classify_intent(question)
+        intent = classify_intent(resolved_question)
 
     # General AI conversation.
     if intent == GENERAL:
@@ -71,12 +81,14 @@ def process_chat(
             "sources": [],
         }
 
-    # Existing document and website RAG pipeline.
+    # Context-aware knowledge retrieval.
     result = answer_question(
-        question=question,
+        question=resolved_question,
         top_k=top_k,
     )
 
+    # Preserve the original user question.
+    result["question"] = question
     result["response_type"] = KNOWLEDGE
 
     return result
