@@ -1,28 +1,42 @@
+import uuid
 from typing import Literal
 from services.document_view_service import view_document
-from services.replacement_service import (
-    replace_document,
-    reindex_website
-)
+from services.replacement_service import replace_document, reindex_website
 from services.knowledge_service import get_knowledge_summary
 
-from services.website_service import (
-    ingest_website,
-    DuplicateWebsiteError
-)
+from services.website_service import ingest_website, DuplicateWebsiteError
 
-from services.website_loader import (
-    WebsiteValidationError
-)
+from services.website_loader import WebsiteValidationError
 
 import logging
 
 import requests
 
-from fastapi import FastAPI, HTTPException, File, UploadFile, Query
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    File,
+    UploadFile,
+    Query,
+    Depends,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
+from database.connection import get_db, SessionLocal
+from database.models import ChatSession
+
+from services.history_service import (
+    DEFAULT_TITLE,
+    SessionNotFoundError,
+    create_session,
+    list_sessions,
+    get_session_details,
+    rename_session,
+    delete_session,
+    save_chat_turn,
+)
 from services.chat_service import process_chat
 from services.vector_store import get_chunk_count
 
@@ -30,60 +44,111 @@ from services.upload_service import (
     upload_and_ingest,
     UploadValidationError,
     DuplicateFileError,
-    FileTooLargeError
+    FileTooLargeError,
 )
 from services.deletion_service import (
-    delete_document, delete_website,
+    delete_document,
+    delete_website,
     SourceNotFoundError,
-    SourceValidationError
+    SourceValidationError,
 )
+
 logger = logging.getLogger(__name__)
 
 
 app = FastAPI(
     title="RAG Knowledge Assistant",
     description="A local document-based RAG system.",
-    version="2.0.0"
+    version="2.0.0",
 )
 
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["*"]
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["*"],
 )
+
+# --------------------------------------------------
+# Conversation history request and response models
+# --------------------------------------------------
+
+
+class SessionCreateRequest(BaseModel):
+    title: str = Field(
+        default=DEFAULT_TITLE,
+        max_length=200,
+    )
+
+
+class SessionRenameRequest(BaseModel):
+    title: str = Field(
+        max_length=200,
+    )
+
+
+class SessionResponse(BaseModel):
+    id: uuid.UUID
+    title: str
+    created_at: str
+    updated_at: str
+
+
+class MessageSourceResponse(BaseModel):
+    source_id: int | str
+    source: str
+    page: int | None
+    chunk_index: int | None
+    distance: float | None
+    text: str
+
+
+class ChatMessageResponse(BaseModel):
+    id: uuid.UUID
+    session_id: uuid.UUID
+    role: Literal["user", "assistant"]
+    content: str
+    response_type: Literal["general", "knowledge"] | None
+    created_at: str
+    sources: list[MessageSourceResponse]
+
+
+class SessionDetailsResponse(SessionResponse):
+    messages: list[ChatMessageResponse]
+
+
+class SessionDeletionResponse(BaseModel):
+    id: uuid.UUID
+    status: str
+    message: str
 
 
 class ChatRequest(BaseModel):
 
     question: str = Field(
         min_length=1,
-        max_length=1000
+        max_length=1000,
     )
 
     top_k: int = Field(
         default=3,
         ge=1,
-        le=5
+        le=5,
     )
 
     mode: Literal[
         "auto",
         "general",
-        "knowledge"
+        "knowledge",
     ] = "knowledge"
+
+    session_id: uuid.UUID | None = None
 
 
 class WebsiteRequest(BaseModel):
 
-    url: str = Field(
-        min_length=1,
-        max_length=2048
-    )
+    url: str = Field(min_length=1, max_length=2048)
 
 
 class KnowledgeSourceResponse(BaseModel):
@@ -137,9 +202,7 @@ class ReplacementResponse(BaseModel):
     message: str
 
 
-class DocumentReplacementResponse(
-    ReplacementResponse
-):
+class DocumentReplacementResponse(ReplacementResponse):
 
     file_size_bytes: int = Field(ge=1)
     cleanup_pending: bool
@@ -148,18 +211,13 @@ class DocumentReplacementResponse(
 @app.get("/")
 def home():
 
-    return {
-        "message": "RAG Knowledge Assistant",
-        "version": "2.0.0"
-    }
+    return {"message": "RAG Knowledge Assistant", "version": "2.0.0"}
 
 
 @app.get("/health")
 def health():
 
-    return {
-        "status": "running"
-    }
+    return {"status": "running"}
 
 
 @app.get("/api/stats")
@@ -167,17 +225,14 @@ def get_stats():
 
     try:
 
-        return {
-            "stored_chunks": get_chunk_count()
-        }
+        return {"stored_chunks": get_chunk_count()}
 
     except Exception:
 
         logger.exception("Failed to read database statistics")
 
         raise HTTPException(
-            status_code=500,
-            detail="Unable to read database statistics."
+            status_code=500, detail="Unable to read database statistics."
         )
 
 
@@ -185,7 +240,7 @@ def get_stats():
     "/api/sources",
     response_model=KnowledgeSummaryResponse,
     tags=["Knowledge Management"],
-    summary="List indexed knowledge sources"
+    summary="List indexed knowledge sources",
 )
 def get_sources():
     """
@@ -200,15 +255,9 @@ def get_sources():
     "/api/sources/document",
     response_model=DocumentDeletionResponse,
     tags=["Knowledge Management"],
-    summary="Delete an indexed document"
+    summary="Delete an indexed document",
 )
-def delete_document_endpoint(
-    source: str = Query(
-        ...,
-        min_length=1,
-        max_length=255
-    )
-):
+def delete_document_endpoint(source: str = Query(..., min_length=1, max_length=255)):
     """
     Remove all chunks belonging to a document
     and remove its uploaded file if present.
@@ -220,17 +269,11 @@ def delete_document_endpoint(
 
     except SourceNotFoundError as exc:
 
-        raise HTTPException(
-            status_code=404,
-            detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     except SourceValidationError as exc:
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     except Exception as exc:
 
@@ -241,7 +284,7 @@ def delete_document_endpoint(
             detail=(
                 "Document deletion failed. "
                 "Check backend logs and knowledge inventory."
-            )
+            ),
         ) from exc
 
 
@@ -249,15 +292,9 @@ def delete_document_endpoint(
     "/api/sources/website",
     response_model=WebsiteDeletionResponse,
     tags=["Knowledge Management"],
-    summary="Delete an indexed website"
+    summary="Delete an indexed website",
 )
-def delete_website_endpoint(
-    source: str = Query(
-        ...,
-        min_length=1,
-        max_length=2048
-    )
-):
+def delete_website_endpoint(source: str = Query(..., min_length=1, max_length=2048)):
     """
     Remove all indexed chunks belonging
     to a website source.
@@ -269,17 +306,11 @@ def delete_website_endpoint(
 
     except SourceNotFoundError as exc:
 
-        raise HTTPException(
-            status_code=404,
-            detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     except SourceValidationError as exc:
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     except Exception as exc:
 
@@ -290,7 +321,7 @@ def delete_website_endpoint(
             detail=(
                 "Website deletion failed. "
                 "Check backend logs and knowledge inventory."
-            )
+            ),
         ) from exc
 
 
@@ -298,48 +329,83 @@ def delete_website_endpoint(
 def chat(request: ChatRequest):
 
     if not request.question.strip():
-
         raise HTTPException(
             status_code=400,
-            detail="Question cannot be empty."
+            detail="Question cannot be empty.",
         )
 
     try:
+        # Step 1: Validate the session before AI generation.
+        if request.session_id is not None:
 
+            with SessionLocal() as db:
+
+                session = db.get(
+                    ChatSession,
+                    request.session_id,
+                )
+
+                if session is None:
+                    raise SessionNotFoundError("Chat session not found.")
+
+        # Step 2: Generate the AI response.
+        # No PostgreSQL transaction is held here.
         result = process_chat(
             question=request.question,
             top_k=request.top_k,
-            mode=request.mode
+            mode=request.mode,
         )
 
-        return result
+        # Step 3: Preserve backward compatibility.
+        if request.session_id is None:
+            return result
 
-    except requests.exceptions.Timeout:
+        # Step 4: Save the completed conversation.
+        with SessionLocal() as db:
 
+            saved_turn = save_chat_turn(
+                db=db,
+                session_id=request.session_id,
+                question=result["question"],
+                answer=result["answer"],
+                response_type=result["response_type"],
+                sources=result.get("sources", []),
+            )
+
+        # Step 5: Return the answer and saved identifiers.
+        return {
+            **result,
+            "session_id": str(request.session_id),
+            "session_title": saved_turn["session"]["title"],
+            "user_message_id": saved_turn["user_message"]["id"],
+            "assistant_message_id": saved_turn["assistant_message"]["id"],
+        }
+
+    except SessionNotFoundError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+    except requests.exceptions.Timeout as error:
         raise HTTPException(
             status_code=504,
-            detail="The AI model took too long to respond."
-        )
+            detail="The AI model took too long to respond.",
+        ) from error
 
-    except requests.exceptions.RequestException:
-
+    except requests.exceptions.RequestException as error:
         raise HTTPException(
             status_code=503,
-            detail="Unable to communicate with Ollama."
-        )
+            detail="Unable to communicate with Ollama.",
+        ) from error
 
-    except Exception:
-
+    except Exception as error:
         logger.exception("Chat processing failed")
 
         raise HTTPException(
             status_code=500,
-            detail=(
-                "An error occurred while "
-                "processing your question."
-            )
-        )
-
+            detail="An error occurred while processing your question.",
+        ) from error
 
 
 @app.post("/api/upload", status_code=201)
@@ -351,32 +417,22 @@ def upload_document(file: UploadFile = File(...)):
 
     except FileTooLargeError as error:
 
-        raise HTTPException(
-            status_code=413,
-            detail=str(error)
-        )
+        raise HTTPException(status_code=413, detail=str(error))
 
     except DuplicateFileError as error:
 
-        raise HTTPException(
-            status_code=409,
-            detail=str(error)
-        )
+        raise HTTPException(status_code=409, detail=str(error))
 
     except (UploadValidationError, ValueError) as error:
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        )
+        raise HTTPException(status_code=400, detail=str(error))
 
     except Exception:
 
         logger.exception("Document upload failed")
 
         raise HTTPException(
-            status_code=500,
-            detail="Unable to process the uploaded document."
+            status_code=500, detail="Unable to process the uploaded document."
         )
 
     finally:
@@ -390,8 +446,8 @@ def upload_document(file: UploadFile = File(...)):
         400: {"description": "Invalid website"},
         409: {"description": "Website already indexed"},
         502: {"description": "Website request failed"},
-        504: {"description": "Website request timed out"}
-    }
+        504: {"description": "Website request timed out"},
+    },
 )
 def ingest_url(request: WebsiteRequest):
 
@@ -401,99 +457,65 @@ def ingest_url(request: WebsiteRequest):
 
     except DuplicateWebsiteError as error:
 
-        raise HTTPException(
-            status_code=409,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
     except WebsiteValidationError as error:
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     except requests.exceptions.Timeout as error:
 
         raise HTTPException(
-            status_code=504,
-            detail="Website request timed out."
+            status_code=504, detail="Website request timed out."
         ) from error
 
     except requests.exceptions.RequestException as error:
 
         raise HTTPException(
-            status_code=502,
-            detail="Unable to retrieve website content."
+            status_code=502, detail="Unable to retrieve website content."
         ) from error
 
     except ValueError as error:
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @app.put(
     "/api/sources/document",
     response_model=DocumentReplacementResponse,
     tags=["Knowledge Management"],
-    summary="Replace an indexed document"
+    summary="Replace an indexed document",
 )
 def replace_document_endpoint(
-    source: str = Query(
-        ...,
-        min_length=1,
-        max_length=150
-    ),
-    file: UploadFile = File(...)
+    source: str = Query(..., min_length=1, max_length=150), file: UploadFile = File(...)
 ):
 
     try:
 
-        return replace_document(
-            source,
-            file
-        )
+        return replace_document(source, file)
 
     except SourceNotFoundError as error:
 
-        raise HTTPException(
-            status_code=404,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
     except FileTooLargeError as error:
 
-        raise HTTPException(
-            status_code=413,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=413, detail=str(error)) from error
 
-    except (
-        SourceValidationError,
-        UploadValidationError,
-        ValueError
-    ) as error:
+    except (SourceValidationError, UploadValidationError, ValueError) as error:
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     except Exception as error:
 
-        logger.exception(
-            "Document replacement failed."
-        )
+        logger.exception("Document replacement failed.")
 
         raise HTTPException(
             status_code=500,
             detail=(
                 "Document replacement failed. "
                 "Check backend logs and knowledge inventory."
-            )
+            ),
         ) from error
 
     finally:
@@ -505,63 +527,47 @@ def replace_document_endpoint(
     "/api/sources/website/reindex",
     response_model=ReplacementResponse,
     tags=["Knowledge Management"],
-    summary="Refresh indexed website content"
+    summary="Refresh indexed website content",
 )
-def reindex_website_endpoint(
-    request: WebsiteRequest
-):
+def reindex_website_endpoint(request: WebsiteRequest):
 
     try:
 
-        return reindex_website(
-            request.url
-        )
+        return reindex_website(request.url)
 
     except SourceNotFoundError as error:
 
-        raise HTTPException(
-            status_code=404,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
-    except (
-        SourceValidationError,
-        WebsiteValidationError,
-        ValueError
-    ) as error:
+    except (SourceValidationError, WebsiteValidationError, ValueError) as error:
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     except requests.exceptions.Timeout as error:
 
         raise HTTPException(
-            status_code=504,
-            detail="Website request timed out."
+            status_code=504, detail="Website request timed out."
         ) from error
 
     except requests.exceptions.RequestException as error:
 
         raise HTTPException(
-            status_code=502,
-            detail="Unable to retrieve updated website content."
+            status_code=502, detail="Unable to retrieve updated website content."
         ) from error
 
     except Exception as error:
 
-        logger.exception(
-            "Website re-indexing failed."
-        )
+        logger.exception("Website re-indexing failed.")
 
         raise HTTPException(
             status_code=500,
             detail=(
                 "Website re-indexing failed. "
                 "Check backend logs and knowledge inventory."
-            )
+            ),
         ) from error
+
+
 # Document viewing endpoint
 @app.get(
     "/api/documents/view",
@@ -570,24 +576,14 @@ def reindex_website_endpoint(
     responses={
         200: {
             "description": "Document preview",
-            "content": {
-                "application/pdf": {},
-                "text/plain": {},
-                "text/html": {}
-            }
+            "content": {"application/pdf": {}, "text/plain": {}, "text/html": {}},
         },
         400: {"description": "Invalid document"},
         404: {"description": "Document not found"},
-        500: {"description": "Document viewing failed"}
-    }
+        500: {"description": "Document viewing failed"},
+    },
 )
-def view_document_endpoint(
-    source: str = Query(
-        ...,
-        min_length=1,
-        max_length=150
-    )
-):
+def view_document_endpoint(source: str = Query(..., min_length=1, max_length=150)):
 
     try:
 
@@ -595,35 +591,179 @@ def view_document_endpoint(
 
     except SourceNotFoundError as error:
 
-        raise HTTPException(
-            status_code=404,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
-    except (
-        SourceValidationError,
-        UploadValidationError
-    ) as error:
+    except (SourceValidationError, UploadValidationError) as error:
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        ) from error
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     except FileNotFoundError as error:
 
         raise HTTPException(
-            status_code=404,
-            detail="Original document file was not found."
+            status_code=404, detail="Original document file was not found."
         ) from error
 
     except Exception:
 
-        logger.exception(
-            "Document viewing failed"
+        logger.exception("Document viewing failed")
+
+        raise HTTPException(status_code=500, detail="Unable to display the document.")
+
+
+# ==================================================
+# Conversation History APIs
+# ==================================================
+
+
+@app.post(
+    "/api/sessions",
+    status_code=201,
+    response_model=SessionResponse,
+    tags=["Conversation History"],
+    summary="Create a new conversation",
+)
+def create_session_endpoint(
+    request: SessionCreateRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        return create_session(
+            db,
+            title=request.title,
         )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
+
+    except Exception as error:
+        logger.exception("Session creation failed.")
 
         raise HTTPException(
             status_code=500,
-            detail="Unable to display the document."
+            detail="Unable to create conversation.",
+        ) from error
+
+
+@app.get(
+    "/api/sessions",
+    response_model=list[SessionResponse],
+    tags=["Conversation History"],
+    summary="List saved conversations",
+)
+def list_sessions_endpoint(
+    db: Session = Depends(get_db),
+):
+    try:
+        return list_sessions(db)
+
+    except Exception as error:
+        logger.exception("Session listing failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve conversations.",
+        ) from error
+
+
+@app.get(
+    "/api/sessions/{session_id}",
+    response_model=SessionDetailsResponse,
+    tags=["Conversation History"],
+    summary="Retrieve a conversation and its messages",
+)
+def get_session_endpoint(
+    session_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    try:
+        return get_session_details(
+            db,
+            session_id,
         )
+
+    except SessionNotFoundError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+    except Exception as error:
+        logger.exception("Session retrieval failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve conversation.",
+        ) from error
+
+
+@app.patch(
+    "/api/sessions/{session_id}",
+    response_model=SessionResponse,
+    tags=["Conversation History"],
+    summary="Rename a conversation",
+)
+def rename_session_endpoint(
+    session_id: uuid.UUID,
+    request: SessionRenameRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        return rename_session(
+            db,
+            session_id,
+            request.title,
+        )
+
+    except SessionNotFoundError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
+
+    except Exception as error:
+        logger.exception("Session rename failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to rename conversation.",
+        ) from error
+
+
+@app.delete(
+    "/api/sessions/{session_id}",
+    response_model=SessionDeletionResponse,
+    tags=["Conversation History"],
+    summary="Delete a conversation and its messages",
+)
+def delete_session_endpoint(
+    session_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    try:
+        return delete_session(
+            db,
+            session_id,
+        )
+
+    except SessionNotFoundError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+    except Exception as error:
+        logger.exception("Session deletion failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to delete conversation.",
+        ) from error
